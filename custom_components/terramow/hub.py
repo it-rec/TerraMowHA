@@ -4459,8 +4459,13 @@ class TerraMowHub:
         anchor = self._wear_anchors.get(key)
         if anchor is None:
             return None
-        anchored_at = dt_util.parse_datetime(anchor[0])
-        if anchored_at is None:
+        try:
+            anchored_at = dt_util.parse_datetime(anchor[0])
+        except ValueError:
+            return None
+        # A naive stamp (hand-edited or foreign store) cannot be compared with
+        # the aware clock; refuse it rather than guess its timezone.
+        if anchored_at is None or anchored_at.tzinfo is None:
             return None
         now = dt_util.utcnow()
         elapsed = (now - anchored_at).total_seconds()
@@ -4472,7 +4477,12 @@ class TerraMowHub:
             return None
         # Counter minutes per elapsed second, then the seconds still to go.
         seconds_left = remaining * (elapsed / advanced)
-        return now + timedelta(seconds=seconds_left)
+        try:
+            return now + timedelta(seconds=seconds_left)
+        except OverflowError:
+            # A long window with almost no use can project past datetime.max;
+            # clamping would present an arbitrary date as a forecast.
+            return None
 
     def wear_window(self, key: str) -> dict[str, Any] | None:
         """The observation the forecast rests on, for the entity attributes."""
