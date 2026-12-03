@@ -133,6 +133,27 @@ async def test_no_forecast_from_an_unparsable_anchor(hub: TerraMowHub) -> None:
     assert hub.wear_forecast("blade", 600, BLADE_MAINTENANCE_CYCLE_MINUTES) is None
 
 
+async def test_no_forecast_from_an_out_of_range_anchor(hub: TerraMowHub) -> None:
+    """A well-formed but impossible stamp is refused, not raised."""
+    hub._wear_anchors["blade"] = ("2024-13-45T00:00:00", 0)
+    assert hub.wear_forecast("blade", 600, BLADE_MAINTENANCE_CYCLE_MINUTES) is None
+
+
+async def test_no_forecast_from_a_naive_anchor(hub: TerraMowHub) -> None:
+    """A stamp without a timezone cannot be placed on the aware clock."""
+    hub._wear_anchors["blade"] = ("2024-01-01T00:00:00", 0)
+    assert hub.wear_forecast("blade", 600, BLADE_MAINTENANCE_CYCLE_MINUTES) is None
+
+
+async def test_no_forecast_past_the_end_of_the_calendar(hub: TerraMowHub) -> None:
+    """Decades of observation with one minute of use would overflow datetime."""
+    _anchor(hub, "base_station", age_hours=24 * 365 * 50, value=0)
+    assert (
+        hub.wear_forecast("base_station", 1, BASE_STATION_MAINTENANCE_CYCLE_MINUTES)
+        is None
+    )
+
+
 async def test_the_forecast_extrapolates_the_observed_rate(
     hub: TerraMowHub,
 ) -> None:
