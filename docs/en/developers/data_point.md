@@ -6,6 +6,7 @@ Data Point Definition
 <!-- code_chunk_output -->
 
 - [Battery Level](#battery-level)
+- [Firmware Version](#firmware-version)
 - [Battery Status](#battery-status)
 - [Task Status](#task-status)
 - [Operation Statistics](#operation-statistics)
@@ -26,6 +27,7 @@ Data Point Definition
 | ID | Name | Data Direction | Description |
 |-------|------|------|------|
 | 8 | [Battery Level](#battery-level) | Robot→HA | Battery percentage |
+| 102 | [Firmware Version](#firmware-version) | Robot→HA | Firmware version shown on the device page |
 | 107 | [Task Status](#task-status) | Robot→HA | Task status information (main task, sub-task, running state, etc.) |
 | 108 | [Battery Status](#battery-status) | Robot→HA | Battery status information (charging state, temperature, etc.) |
 | 113 | [Current Operation Data](#current-operation-data) | Robot→HA | Current operation data (area, progress, etc.) |
@@ -48,6 +50,24 @@ Data Point Definition
   | Field Name | Type | Unit | Description |
   |-------|------|------|------|
   | int_value | Integer | % | Battery percentage |
+
+## Firmware Version
+
+- **ID**: 102
+- Data Direction: Robot→HA
+- Field Description:
+
+  | Field Name | Type | Unit | Description |
+  |-------|------|------|------|
+  | version | String | - | Firmware version reported by the mower; shown as the device software version in Home Assistant. |
+
+- Example:
+  ```json
+  {"version":"1.2.3"}
+  ```
+- Notes:
+  - The vendor documents only `version`. The payload carries further device/network fields; see [data_point_unofficial.md](data_point_unofficial.md) for how this integration uses them (e.g. `sn` as the private stable identity).
+  - This release version is separate from the protocol compatibility information in dp_127. Valid non-empty strings are displayed without version ordering or upgrade inference.
 
 ## Battery Status
 
