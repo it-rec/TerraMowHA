@@ -557,7 +557,7 @@ def test_mqtt_runner_backs_off_with_throttled_logging(caplog) -> None:
 
 
 # ---------------------------------------------------------------------------
-# firmware-install reboot vs. a real connection loss (issue #208)
+# a lost connection is unavailable, never an error phase (issue #208)
 # ---------------------------------------------------------------------------
 
 
@@ -590,73 +590,37 @@ def _run_failing_runner(hub: TerraMowHub, attempts_wanted: int = 2) -> None:
     asyncio.run(main())
 
 
-def test_firmware_reboot_is_not_an_error_until_the_grace_lapses() -> None:
-    from custom_components.terramow.hub import (
-        FIRMWARE_UPGRADE_REBOOT_GRACE,
-        compute_phase,
-    )
+def test_lost_connection_is_never_an_error_phase() -> None:
+    """Unreachable is unavailable, not a fault (firmware reboot, winter storage)."""
+    from custom_components.terramow.hub import compute_phase
 
     hub = _hub()
-    # no upgrade announced: a lost connection is an error, as before
     hub.connection_error = True
-    assert hub.is_firmware_reboot_expected is False
-    assert compute_phase(hub, connection_error_is_error=True) == "error"
+    assert compute_phase(hub) == "docked"
 
+    # the reboot that ends a firmware install (issue #208) needs no special case
     hub.connection_error = False
     asyncio.run(hub.on_mission_status(json.dumps({"is_upgrading": True})))
-    started = hub._upgrading_since
-    assert started is not None
-    # a repeated true push keeps the original start of the upgrade
-    asyncio.run(hub.on_mission_status(json.dumps({"is_upgrading": True})))
-    assert hub._upgrading_since == started
-    # connected and upgrading: nothing to excuse
-    assert hub.is_firmware_reboot_expected is False
-
-    # the install's reboot drops the broker: expected, the mower stays docked
+    assert hub.is_upgrading is True
     hub.connection_error = True
-    assert hub.is_firmware_reboot_expected is True
-    assert compute_phase(hub, connection_error_is_error=True) == "docked"
+    assert compute_phase(hub) == "docked"
 
-    # the grace window is a hard bound: still gone after it -> error. One
-    # second past it, not exactly on it: (t + grace) - t can round below grace
-    # for a large monotonic t, which made this assertion flaky.
-    with patch(
-        "custom_components.terramow.hub.time.monotonic",
-        return_value=started + FIRMWARE_UPGRADE_REBOOT_GRACE + 1,
-    ):
-        assert hub.is_firmware_reboot_expected is False
-        assert compute_phase(hub, connection_error_is_error=True) == "error"
-
-    # a device fault is never excused by an upgrade
+    # a fault the robot reported is still an error, connected or not
     hub._error_list = [{"code": 201}]
-    assert compute_phase(hub, connection_error_is_error=True) == "error"
-    hub._error_list = []
-
-    # the device reporting the upgrade over clears the window
-    asyncio.run(hub.on_mission_status(json.dumps({"is_upgrading": False})))
-    assert hub._upgrading_since is None
-    assert compute_phase(hub, connection_error_is_error=True) == "error"
+    assert compute_phase(hub) == "error"
+    hub.connection_error = False
+    assert compute_phase(hub) == "error"
 
 
-def test_runner_notifies_when_the_reboot_grace_starts_and_lapses() -> None:
-    from custom_components.terramow.hub import FIRMWARE_UPGRADE_REBOOT_GRACE
-
+def test_runner_notifies_once_per_connection_loss() -> None:
     hub = _hub()
     calls = []
-    hub.register_state_listener(lambda: calls.append(hub.is_firmware_reboot_expected))
-    asyncio.run(hub.on_mission_status(json.dumps({"is_upgrading": True})))
+    hub.register_state_listener(lambda: calls.append(hub.connection_error))
 
-    _run_failing_runner(hub)
-    assert hub._reboot_expected_notified is True
-    # the dp_107 push itself (still connected), the connection flip, then the
-    # reboot window opening; further retries stay quiet
-    assert calls == [False, True, True]
-
-    # the mower never came back: the window lapses on the next retry
-    hub._upgrading_since = time.monotonic() - FIRMWARE_UPGRADE_REBOOT_GRACE - 1
-    _run_failing_runner(hub)
-    assert hub._reboot_expected_notified is False
-    assert calls == [False, True, True, False]
+    # several failed attempts: one notification for the flip, retries stay quiet
+    _run_failing_runner(hub, attempts_wanted=3)
+    assert hub.connection_error is True
+    assert calls == [True]
 
 
 # ---------------------------------------------------------------------------

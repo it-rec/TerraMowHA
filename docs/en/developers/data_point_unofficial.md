@@ -107,10 +107,10 @@ times are local):
 | 21:24:41 | The broker drops (the mower reboots), and reconnects are refused or time out |
 | 21:26:02 | The broker is back. Retained dp_102 reports `version: "9.9.43"`, and dp_107 `is_upgrading: false` |
 
-The integration keeps the mower `docked` rather than `error` while the
-connection is lost during that reboot, for at most 30 minutes after
-`is_upgrading` turned true (`FIRMWARE_UPGRADE_REBOOT_GRACE`). The Update
-entity's `in_progress` follows `is_upgrading`. No local signal reports install
+While the connection is lost during that reboot the entities, the lawn mower
+included, are unavailable like during any other connection loss. `error` is
+reserved for faults the robot reports, so the reboot needs no special case.
+The Update entity's `in_progress` follows `is_upgrading`. No local signal reports install
 progress, so there is no percentage to show.
 
 ## Behavioural findings (official data points)

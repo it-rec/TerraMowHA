@@ -216,10 +216,11 @@ def test_lawn_mower_activity_states() -> None:
     entity.update_activity_from_state()
     assert entity.activity == LawnMowerActivity.PAUSED
 
-    # connection error -> ERROR
+    # connection error -> unavailable, the activity is not a fault
     hub.connection_error = True
     entity.update_activity_from_state()
-    assert entity.activity == LawnMowerActivity.ERROR
+    assert entity.available is False
+    assert entity.activity == LawnMowerActivity.PAUSED
 
 
 def test_lawn_mower_saving_map_and_docked_branches() -> None:

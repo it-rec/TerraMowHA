@@ -153,7 +153,8 @@ robot mission/sub-mission/state enums, map/path/pose caches, HTTP fetch state).
   `aiomqtt.Client` context (connect + clean disconnect on exit) and iterates
   `client.messages`, feeding each message to `on_mqtt_message`. On any
   exception (connect refused, connection lost, handler bug) it increments a
-  failure counter, sets the connection-error flag, and sleeps with
+  failure counter, sets the connection-error flag (every entity, the lawn
+  mower included, is unavailable while it is set), and sleeps with
   **exponential backoff** (`MQTT_RECONNECT_BASE_DELAY * 2^(n-1)`, capped at
   `MQTT_RECONNECT_MAX_DELAY`). Logging is **throttled**: first failure is
   `WARNING`, subsequent ones drop to `DEBUG`, so an unreachable/sleeping/
