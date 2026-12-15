@@ -4,7 +4,8 @@ blueprint:
     Mow when the grass has actually grown, not when the calendar says so.
 
     Each day this adds the day's growing degree days (GDD) to a helper and
-    starts a mow once enough have accumulated, then resets the helper. Grass
+    starts a mow once enough have accumulated. The helper is reset only if
+    the mower reports mowing within two minutes. Grass
     growth tracks warmth far better than it tracks weekdays: in a cold May the
     mower waits, in a warm June it runs more often — without you touching the
     schedule.
@@ -144,7 +145,9 @@ action:
     value_template: "{{ accumulated >= (gdd_threshold | float) }}"
   - condition: template
     value_template: "{{ rain_sensor == '' or is_state(rain_sensor, 'off') }}"
-  # Only a mow that actually started clears the accumulated growth.
+  # Keep the banked growth if the mower is unavailable or already mowing.
+  - condition: template
+    value_template: "{{ states(mower) not in ['unknown', 'unavailable', 'mowing'] }}"
   - choose:
       - conditions:
           - condition: template
@@ -158,6 +161,11 @@ action:
       - service: lawn_mower.start_mowing
         target:
           entity_id: !input mower
+  # The service can return without dispatching to an unavailable entity.
+  # Check the reported state before clearing the balance.
+  - wait_template: "{{ is_state(mower, 'mowing') }}"
+    timeout: "00:02:00"
+    continue_on_timeout: false
   - service: input_number.set_value
     target:
       entity_id: !input gdd_helper
