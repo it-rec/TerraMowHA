@@ -583,23 +583,47 @@ def test_dp116_error_notifies_listeners_and_faults_the_mower() -> None:
     assert probe.entity.activity is LawnMowerActivity.MOWING
 
 
-def test_activity_error_on_connection_loss_and_recovery() -> None:
+def test_connection_loss_is_unavailable_not_error_and_recovers() -> None:
     probe = _Activity()
     assert probe.feed(
         mission="MISSION_GLOBAL_CLEAN", state="MISSION_STATE_RUNNING"
     ) is (LawnMowerActivity.MOWING)
+    assert probe.entity.available is True
 
+    # Unreachable (asleep, powered off for winter): no fault of the robot.
     probe.hub._set_connection_error(True)
     probe.entity.update_activity_from_state()
-    assert probe.entity.activity is LawnMowerActivity.ERROR
+    assert probe.entity.available is False
+    assert probe.entity.activity is not LawnMowerActivity.ERROR
 
     probe.hub._set_connection_error(False)
     probe.entity.update_activity_from_state()
+    assert probe.entity.available is True
     assert probe.entity.activity is LawnMowerActivity.MOWING
 
 
-def test_connection_error_availability_split() -> None:
-    """Entities go unavailable on connection loss; the mower stays to show ERROR."""
+def test_device_fault_stays_error_across_connection_loss() -> None:
+    probe = _Activity()
+    activity = probe.feed(
+        mission="MISSION_GLOBAL_CLEAN",
+        state="MISSION_STATE_RUNNING",
+        has_error=True,
+    )
+    assert activity is LawnMowerActivity.ERROR
+    assert probe.entity.available is True
+
+    probe.hub._set_connection_error(True)
+    assert probe.entity.available is False
+
+    # Back online with the fault still reported: ERROR again.
+    probe.hub._set_connection_error(False)
+    probe.entity.update_activity_from_state()
+    assert probe.entity.available is True
+    assert probe.entity.activity is LawnMowerActivity.ERROR
+
+
+def test_connection_error_makes_every_entity_unavailable() -> None:
+    """All entities, the mower included, go unavailable on connection loss."""
     from custom_components.terramow.sensor import SENSORS, TerraMowSensor
 
     probe = _Activity()
@@ -610,4 +634,8 @@ def test_connection_error_availability_split() -> None:
 
     probe.hub._set_connection_error(True)
     assert sensor.available is False
-    assert probe.entity.available is True  # surfaces ERROR instead
+    assert probe.entity.available is False
+
+    probe.hub._set_connection_error(False)
+    assert sensor.available is True
+    assert probe.entity.available is True

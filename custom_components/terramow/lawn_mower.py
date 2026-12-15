@@ -106,16 +106,6 @@ class TerraMowLawnMowerEntity(TerraMowEntity, LawnMowerEntity):
         )
 
     @property
-    def available(self) -> bool:
-        """Stay available during connection loss to surface ERROR.
-
-        Unlike the other entities, the mower itself reports connection
-        problems through its ERROR activity, which is more useful in
-        automations than a bare "unavailable".
-        """
-        return self.basic_data.lawn_mower is not None
-
-    @property
     def supported_features(self) -> LawnMowerEntityFeature:
         """Flag lawn mower features that are supported."""
         return (
@@ -126,10 +116,10 @@ class TerraMowLawnMowerEntity(TerraMowEntity, LawnMowerEntity):
 
     def update_activity_from_state(self) -> None:
         """Update activity based on the hub's mission state."""
-        # The mission-state mapping is shared with the event entity; only the
-        # connection-error handling differs (a lost connection surfaces as
-        # ERROR here, see compute_phase).
-        phase = compute_phase(self.hub, connection_error_is_error=True)
+        # The mission-state mapping is shared with the event entity. ERROR is
+        # reserved for faults the robot reports; an unreachable mower is
+        # unavailable instead (TerraMowEntity.available).
+        phase = compute_phase(self.hub)
         if phase == "error":
             self.activity = LawnMowerActivity.ERROR
         elif phase == "mowing":

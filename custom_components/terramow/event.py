@@ -135,10 +135,9 @@ class TerraMowMowerEventEntity(TerraMowEntity, EventEntity):
         """Derive the semantic phase from the hub state (mirrors lawn_mower)."""
         # Only a real device fault is an ``error`` event. A dropped MQTT
         # connection must not fire a spurious error event on every cycle;
-        # the phase then falls back to the last known mission state. The
-        # lawn_mower entity already surfaces the connection loss as an
-        # ERROR state (see compute_phase).
-        return compute_phase(self.hub, connection_error_is_error=False)
+        # the phase then stays at the last known mission state while the
+        # entities are unavailable (see compute_phase).
+        return compute_phase(self.hub)
 
     def _event_attributes(self) -> dict[str, Any]:
         """Snapshot the raw mission fields as event attributes."""
