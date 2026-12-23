@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     ATTR_ENTITY_ID,
@@ -22,6 +24,8 @@ from homeassistant.exceptions import (
     ConfigEntryNotReady,
     HomeAssistantError,
     ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
 )
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -442,12 +446,48 @@ def _referenced_entity_ids(
     return set(selected.referenced), set(selected.indirectly_referenced)
 
 
+async def _async_control_check(
+    hass: HomeAssistant, call: ServiceCall
+) -> Callable[[str, str], bool] | None:
+    """The caller's entity permission check, or None when unrestricted.
+
+    As for Home Assistant's own entity services, calls without a user
+    (system, automations) and administrators are not restricted.
+    """
+    if not call.context.user_id:
+        return None
+    user = await hass.auth.async_get_user(call.context.user_id)
+    if user is None:
+        raise UnknownUser(context=call.context)
+    if user.is_admin:
+        return None
+    return user.permissions.check_entity
+
+
 def _async_register_services(hass: HomeAssistant) -> None:
     """Register integration-level services."""
 
-    def _target_entity_ids(call: ServiceCall) -> list[str]:
+    def _require_control(
+        call: ServiceCall,
+        may_control: Callable[[str, str], bool],
+        entity_ids: set[str],
+    ) -> None:
+        for entity_id in sorted(entity_ids):
+            if not may_control(entity_id, POLICY_CONTROL):
+                raise Unauthorized(
+                    context=call.context,
+                    entity_id=entity_id,
+                    permission=POLICY_CONTROL,
+                )
+
+    def _target_entity_ids(
+        call: ServiceCall, may_control: Callable[[str, str], bool] | None
+    ) -> list[str]:
         """Entity IDs to act on: explicit ones as given, plus the TerraMow
-        lawn mowers reached through device/area targets (or ``all``)."""
+        lawn mowers reached through device/area targets (or ``all``).
+
+        For a restricted user ``all`` covers only the mowers they may control;
+        any other target they may not control rejects the call."""
         registry = er.async_get(hass)
 
         def is_terramow_mower(entity_id: str) -> bool:
@@ -463,10 +503,16 @@ def _async_register_services(hass: HomeAssistant) -> None:
             indirect = {
                 entry.entity_id
                 for entry in registry.entities.values()
-                if entry.platform == DOMAIN and entry.domain == "lawn_mower"
+                if entry.platform == DOMAIN
+                and entry.domain == "lawn_mower"
+                and (
+                    may_control is None or may_control(entry.entity_id, POLICY_CONTROL)
+                )
             }
         else:
             explicit, indirect = _referenced_entity_ids(hass, call)
+            if may_control is not None:
+                _require_control(call, may_control, explicit | indirect)
         entity_ids = sorted(explicit) + sorted(
             entity_id
             for entity_id in indirect - explicit
@@ -478,16 +524,31 @@ def _async_register_services(hass: HomeAssistant) -> None:
             )
         return entity_ids
 
-    def _resolve_hubs(call: ServiceCall) -> list[TerraMowHub]:
+    async def _async_resolve_hubs(call: ServiceCall) -> list[TerraMowHub]:
+        may_control = await _async_control_check(hass, call)
         registry = er.async_get(hass)
         targets: list[TerraMowHub] = []
-        for entity_id in _target_entity_ids(call):
+        for entity_id in _target_entity_ids(call, may_control):
             entry = registry.async_get(entity_id)
             if entry is None or entry.config_entry_id is None:
                 raise HomeAssistantError(
                     translation_domain=DOMAIN,
                     translation_key="entity_not_registered",
                     translation_placeholders={"entity_id": entity_id},
+                )
+            if may_control is not None:
+                # Any entity of the mower resolves to it, so control of e.g.
+                # a sensor alone must not be enough to command the mower.
+                _require_control(
+                    call,
+                    may_control,
+                    {
+                        sibling.entity_id
+                        for sibling in er.async_entries_for_config_entry(
+                            registry, entry.config_entry_id
+                        )
+                        if sibling.domain == "lawn_mower"
+                    },
                 )
             config_entry = hass.config_entries.async_get_entry(entry.config_entry_id)
             basic_data = getattr(config_entry, "runtime_data", None)
@@ -503,7 +564,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
 
     async def handle_start_select_region(call: ServiceCall) -> None:
         region_ids: list[int] = list(dict.fromkeys(call.data[ATTR_REGION_IDS]))
-        hubs = _resolve_hubs(call)
+        hubs = await _async_resolve_hubs(call)
         # Check every target against its current map before sending anything,
         # so a bad ID never starts a partial run on another mower.
         for hub in hubs:
@@ -539,13 +600,13 @@ def _async_register_services(hass: HomeAssistant) -> None:
             disabled=call.data[ATTR_DISABLED],
             run_once=call.data[ATTR_RUN_ONCE],
         )
-        for hub in _resolve_hubs(call):
+        for hub in await _async_resolve_hubs(call):
             item_id = await hub.async_add_schedule(item)
             _LOGGER.info("Added schedule slot (item id %s)", item_id)
 
     async def handle_delete_schedule(call: ServiceCall) -> None:
         item_id: int = call.data[ATTR_ITEM_ID]
-        for hub in _resolve_hubs(call):
+        for hub in await _async_resolve_hubs(call):
             await hub.async_delete_schedule(item_id)
 
     async def handle_plan_due_zones(call: ServiceCall) -> dict[str, Any]:
@@ -554,7 +615,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 policies=call.data.get(ATTR_POLICIES),
                 unknown_choice=call.data[ATTR_UNKNOWN_CHOICE],
             )
-            for hub in _resolve_hubs(call)
+            for hub in await _async_resolve_hubs(call)
         ]
         return {"plans": plans}
 
@@ -564,7 +625,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 policies=call.data.get(ATTR_POLICIES),
                 unknown_choice=call.data[ATTR_UNKNOWN_CHOICE],
             )
-            for hub in _resolve_hubs(call)
+            for hub in await _async_resolve_hubs(call)
         ]
         return {"plans": plans}
 

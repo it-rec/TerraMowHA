@@ -106,7 +106,12 @@ device and area targets (`cv.make_entity_service_schema`); device/area targets
 and `entity_id: all` expand to TerraMow `lawn_mower` entities only, while
 explicitly named entities must be TerraMow entities. Each target resolves via
 the entity registry to a loaded `runtime_data` with a ready `lawn_mower`
-(one call per mower, however many of its entities are named). For
+(one call per mower, however many of its entities are named). Permissions
+follow Home Assistant's entity services (`_async_control_check`): calls without
+a user and administrators are unrestricted; other users need control permission
+for every targeted entity and for the mower it resolves to, otherwise the call
+is rejected with `Unauthorized` before anything is sent. `entity_id: all`
+reaches only the mowers the user may control. For
 `start_select_region`, zone IDs must be non-negative whole numbers (`zone_id`
 rejects booleans and floats instead of truncating), are de-duplicated, and are
 checked against every target's current map (`hub.current_zone_ids`) before
