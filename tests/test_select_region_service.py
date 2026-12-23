@@ -16,15 +16,22 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import voluptuous as vol
-from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import Context, HomeAssistant, ServiceCall
+from homeassistant.exceptions import (
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 
 from custom_components.terramow import (
+    SERVICE_ADD_SCHEDULE,
     SERVICE_DELETE_SCHEDULE,
+    SERVICE_PLAN_DUE_ZONES,
+    SERVICE_START_DUE_ZONES,
     SERVICE_START_SELECT_REGION,
     TerraMowBasicData,
     _async_register_services,
@@ -104,9 +111,15 @@ def _mower(
     return hub, mower.entity_id, device.id
 
 
-async def _call(hass: HomeAssistant, data: dict[str, Any]) -> None:
+async def _call(
+    hass: HomeAssistant, data: dict[str, Any], user_id: str | None = None
+) -> None:
     await hass.services.async_call(
-        DOMAIN, SERVICE_START_SELECT_REGION, data, blocking=True
+        DOMAIN,
+        SERVICE_START_SELECT_REGION,
+        data,
+        blocking=True,
+        context=Context(user_id=user_id),
     )
 
 
@@ -220,6 +233,139 @@ async def test_other_services_accept_device_targets(hass: HomeAssistant) -> None
         blocking=True,
     )
     hub.async_delete_schedule.assert_awaited_once_with(3)
+
+
+# ---------------------------------------------------------------------------
+# permissions, as for Home Assistant's entity services
+# ---------------------------------------------------------------------------
+
+
+def _user_controlling(hass: HomeAssistant, *entity_ids: str) -> MockUser:
+    """A non-admin user who may control exactly the given entities."""
+    user = MockUser().add_to_hass(hass)
+    user.mock_policy({"entities": {"entity_ids": dict.fromkeys(entity_ids, True)}})
+    return user
+
+
+async def test_admin_may_start_zones(
+    hass: HomeAssistant, hass_admin_user: MockUser
+) -> None:
+    hub, entity_id, _ = _mower(hass, "m1", {1})
+    _async_register_services(hass)
+    await _call(hass, {"entity_id": entity_id, "region_ids": [1]}, hass_admin_user.id)
+    hub.async_start_select_region_clean.assert_awaited_once_with([1])
+
+
+async def test_user_with_control_permission_may_start_zones(
+    hass: HomeAssistant,
+) -> None:
+    hub, entity_id, _ = _mower(hass, "m1", {1})
+    _async_register_services(hass)
+    user = _user_controlling(hass, entity_id)
+    await _call(hass, {"entity_id": entity_id, "region_ids": [1]}, user.id)
+    hub.async_start_select_region_clean.assert_awaited_once_with([1])
+
+
+@pytest.mark.parametrize("target", ["entity_id", "device_id"])
+async def test_read_only_user_is_rejected(
+    hass: HomeAssistant, hass_read_only_user: MockUser, target: str
+) -> None:
+    hub, entity_id, device_id = _mower(hass, "m1", {1})
+    _async_register_services(hass)
+    value = {"entity_id": entity_id, "device_id": device_id}[target]
+    with pytest.raises(Unauthorized):
+        await _call(hass, {target: value, "region_ids": [1]}, hass_read_only_user.id)
+    hub.async_start_select_region_clean.assert_not_awaited()
+
+
+async def test_one_forbidden_target_blocks_all_targets(hass: HomeAssistant) -> None:
+    allowed, allowed_id, _ = _mower(hass, "m1", {1})
+    forbidden, forbidden_id, _ = _mower(hass, "m2", {1})
+    _async_register_services(hass)
+    user = _user_controlling(hass, allowed_id)
+    with pytest.raises(Unauthorized) as err:
+        await _call(
+            hass, {"entity_id": [allowed_id, forbidden_id], "region_ids": [1]}, user.id
+        )
+    assert err.value.entity_id == forbidden_id
+    allowed.async_start_select_region_clean.assert_not_awaited()
+    forbidden.async_start_select_region_clean.assert_not_awaited()
+
+
+async def test_controlling_a_sensor_does_not_control_its_mower(
+    hass: HomeAssistant,
+) -> None:
+    hub, entity_id, _ = _mower(hass, "m1", {1})
+    _async_register_services(hass)
+    sensor_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "m1-battery")
+    user = _user_controlling(hass, sensor_id)
+    with pytest.raises(Unauthorized) as err:
+        await _call(hass, {"entity_id": sensor_id, "region_ids": [1]}, user.id)
+    assert err.value.entity_id == entity_id
+    hub.async_start_select_region_clean.assert_not_awaited()
+
+
+async def test_all_reaches_only_controllable_mowers(hass: HomeAssistant) -> None:
+    allowed, allowed_id, _ = _mower(hass, "m1", {1})
+    forbidden, _, _ = _mower(hass, "m2", {1})
+    _async_register_services(hass)
+    user = _user_controlling(hass, allowed_id)
+    await _call(hass, {"entity_id": "all", "region_ids": [1]}, user.id)
+    allowed.async_start_select_region_clean.assert_awaited_once_with([1])
+    forbidden.async_start_select_region_clean.assert_not_awaited()
+
+
+async def test_all_without_controllable_mowers(
+    hass: HomeAssistant, hass_read_only_user: MockUser
+) -> None:
+    hub, _, _ = _mower(hass, "m1", {1})
+    _async_register_services(hass)
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(
+            hass, {"entity_id": "all", "region_ids": [1]}, hass_read_only_user.id
+        )
+    assert err.value.translation_key == "mower_not_found"
+    hub.async_start_select_region_clean.assert_not_awaited()
+
+
+async def test_unknown_user_is_rejected(hass: HomeAssistant) -> None:
+    hub, entity_id, _ = _mower(hass, "m1", {1})
+    _async_register_services(hass)
+    with pytest.raises(UnknownUser):
+        await _call(hass, {"entity_id": entity_id, "region_ids": [1]}, "no-such-user")
+    hub.async_start_select_region_clean.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("service", "data"),
+    [
+        (
+            SERVICE_ADD_SCHEDULE,
+            {"week_days": ["monday"], "start_time": "08:00", "end_time": "09:00"},
+        ),
+        (SERVICE_DELETE_SCHEDULE, {"item_id": 3}),
+        (SERVICE_PLAN_DUE_ZONES, {}),
+        (SERVICE_START_DUE_ZONES, {}),
+    ],
+)
+async def test_other_services_require_control_too(
+    hass: HomeAssistant,
+    hass_read_only_user: MockUser,
+    service: str,
+    data: dict[str, Any],
+) -> None:
+    hub, entity_id, _ = _mower(hass, "m1", {1})
+    _async_register_services(hass)
+    hub.reset_mock()
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            service,
+            {"entity_id": entity_id, **data},
+            blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+    assert hub.mock_calls == []
 
 
 # ---------------------------------------------------------------------------
