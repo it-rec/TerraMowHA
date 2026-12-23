@@ -69,7 +69,9 @@ jobs:
           - name: HA latest / Python 3.14
             python: "3.14"
             plugin: ""
-            extra: ""
+            # The plugin patches habluetooth.util.recover_adapter, which
+            # habluetooth 10 removed; drop this once the plugin follows.
+            extra: "habluetooth<10"
             report: true
     steps:
       - name: Checkout
