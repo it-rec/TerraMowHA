@@ -357,7 +357,7 @@ class MowSpeedSelect(PushUpdateMixin, TerraMowEntity, SelectEntity):
             return to_ha_enum_state(self._current_option)
 
         mow_speed = global_params.get("mow_speed", {})
-        speed_type = mow_speed.get("speed_type")
+        speed_type: str | None = mow_speed.get("speed_type")
         if not speed_type:
             self._unknown_speed_type = None
             self._current_option = None
