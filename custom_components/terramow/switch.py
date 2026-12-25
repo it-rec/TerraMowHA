@@ -91,12 +91,20 @@ class ThoroughCornerCuttingSwitch(PushUpdateMixin, TerraMowEntity, SwitchEntity)
 
     @property
     def is_on(self) -> bool | None:
+        hub = self.hub
         mow_param = self._get_mow_param()
-        if mow_param is None:
+        if hub is None or mow_param is None:
             return None
         value = mow_param.get("enable_thorough_corner_cutting")
         if value is None:
-            return None
+            # Protobuf JSON omits a false value.
+            return (
+                False
+                if hub.map_level_setting_reported(
+                    "thorough_corner_cutting", MIN_MAP_LEVEL_CORNER_CUTTING_VERSION
+                )
+                else None
+            )
         return bool(value)
 
     async def async_turn_on(self, **kwargs: Any) -> None:

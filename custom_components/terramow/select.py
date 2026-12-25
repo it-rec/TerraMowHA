@@ -835,13 +835,21 @@ class HighGrassEdgeTrimModeSelect(PushUpdateMixin, TerraMowEntity, SelectEntity)
 
     @property
     def current_option(self) -> str | None:
+        hub = self.hub
         mow_param = self._get_mow_param()
-        if mow_param is None:
+        if hub is None or mow_param is None:
             return None
         trim_cfg = mow_param.get("high_grass_edge_trim_mode")
+        if trim_cfg is None:
+            trim_cfg = {}
         if not isinstance(trim_cfg, dict):
             return None
-        mode = trim_cfg.get("mode")
+        mode: str | None = trim_cfg.get("mode")
+        if mode is None and hub.map_level_setting_reported(
+            "high_grass_edge_trim", MIN_MAP_LEVEL_HIGH_GRASS_EDGE_TRIM_VERSION
+        ):
+            # Protobuf JSON omits the default (disabled) mode.
+            mode = "HIGH_GRASS_EDGE_TRIM_DISABLED"
         if mode in self._attr_options:
             return to_ha_enum_state(mode)
         return None

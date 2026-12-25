@@ -180,6 +180,11 @@ the [map body interface](./map_path.md#map-body), or the legacy
 }
 ```
 
+Protobuf JSON omits default values: within a present `mow_param`, a missing
+`enable_thorough_corner_cutting` means `false`, and a missing
+`high_grass_edge_trim_mode` or `mode` means `HIGH_GRASS_EDGE_TRIM_DISABLED`.
+This applies to firmware that reports the map-level feature versions above.
+
 Keep each verification associated with its target map ID. When the current map
 changes, display that map's settings; do not use a different map's snapshot to
 confirm an earlier edit.

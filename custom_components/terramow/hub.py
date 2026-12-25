@@ -2688,6 +2688,17 @@ class TerraMowHub:
         version = self._module_version(module)
         return version is None or version >= minimum
 
+    def map_level_setting_reported(self, module: str, minimum: int) -> bool:
+        """Whether dp_127 explicitly reports the map-level setting.
+
+        Protobuf JSON omits default values, so a ``mow_param`` without the
+        field means "off" -- but only on firmware known to have the setting.
+        Unlike :meth:`map_level_setting_supported`, an unreported version does
+        not count: there an absent field may just as well be an unknown one.
+        """
+        version = self._module_version(module)
+        return version is not None and version >= minimum
+
     def _resolve_ack(self, source_dp: int, seq: int, code: int) -> None:
         """Record an ack/reply and complete the command waiting on its seq.
 
@@ -3270,6 +3281,8 @@ class TerraMowHub:
             "clean_info": self._get_map_field(map_data, "clean_info", "cleanInfo"),
             "total_area": self._get_map_field(map_data, "total_area", "totalArea"),
             "sub_regions": self._get_map_field(map_data, "sub_regions", "subRegions"),
+            # Map-level mowing settings (dp_120), as in the legacy map topic.
+            "mow_param": self._get_map_field(map_data, "mow_param", "mowParam"),
         }
         for key, value in mapped.items():
             if value is not None:
