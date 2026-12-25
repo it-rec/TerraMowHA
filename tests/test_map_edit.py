@@ -334,3 +334,85 @@ def test_state_follows_the_current_map() -> None:
     hub._update_map_info({"id": 2, "mow_param": {}})
     assert switch.is_on is None
     assert select.current_option is None
+
+
+# ---------------------------------------------------------------------------
+# omitted protobuf defaults and the HTTP map body
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("version", "expected"), [(None, None), (1, None), (2, False), (3, False)]
+)
+@pytest.mark.parametrize("mow_param", [{}, {"enable_thorough_corner_cutting": None}])
+def test_omitted_corner_cutting_is_off_on_reporting_firmware(
+    version: int | None, expected: bool | None, mow_param: dict[str, Any]
+) -> None:
+    hub = _hub()
+    if version is not None:
+        hub.basic_data.firmware_version = {
+            "module": {"thorough_corner_cutting": version}
+        }
+    hub._map_info = {"id": 7, "mow_param": mow_param}
+    switch = ThoroughCornerCuttingSwitch(hub.basic_data, hub.hass)
+    assert switch.is_on is expected
+
+
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [(None, None), (2, None), (3, "high_grass_edge_trim_disabled")],
+)
+@pytest.mark.parametrize("mow_param", [{}, {"high_grass_edge_trim_mode": {}}])
+def test_omitted_edge_trim_mode_is_disabled_on_reporting_firmware(
+    version: int | None, expected: str | None, mow_param: dict[str, Any]
+) -> None:
+    hub = _hub()
+    if version is not None:
+        hub.basic_data.firmware_version = {"module": {"high_grass_edge_trim": version}}
+    hub._map_info = {"id": 7, "mow_param": mow_param}
+    select = HighGrassEdgeTrimModeSelect(hub.basic_data, hub.hass)
+    assert select.current_option == expected
+
+
+def test_unreadable_settings_stay_unknown_on_reporting_firmware() -> None:
+    hub = _hub()
+    hub.basic_data.firmware_version = {
+        "module": {"thorough_corner_cutting": 2, "high_grass_edge_trim": 3}
+    }
+    switch = ThoroughCornerCuttingSwitch(hub.basic_data, hub.hass)
+    select = HighGrassEdgeTrimModeSelect(hub.basic_data, hub.hass)
+    # No mow_param at all says nothing about the settings.
+    hub._map_info = {"id": 7}
+    assert switch.is_on is None
+    assert select.current_option is None
+    # A mode this integration does not know is not "disabled".
+    hub._map_info = {
+        "id": 7,
+        "mow_param": {"high_grass_edge_trim_mode": {"mode": "NEW"}},
+    }
+    assert select.current_option is None
+
+
+@pytest.mark.parametrize("key", ["mow_param", "mowParam"])
+def test_http_map_body_carries_the_settings(key: str) -> None:
+    hub = _hub()
+    hub._map_info = {
+        "id": 1,
+        "mow_param": {"enable_thorough_corner_cutting": False},
+    }
+    settings = {
+        "enable_thorough_corner_cutting": True,
+        "high_grass_edge_trim_mode": {"mode": "HIGH_GRASS_EDGE_TRIM_STANDARD"},
+    }
+    info = hub._build_map_info_from_map_data({"id": 1, key: settings})
+    assert info is not None
+    hub._update_map_info(info)
+    switch = ThoroughCornerCuttingSwitch(hub.basic_data, hub.hass)
+    select = HighGrassEdgeTrimModeSelect(hub.basic_data, hub.hass)
+    assert switch.is_on is True
+    assert select.current_option == "high_grass_edge_trim_standard"
+
+    # Another map's body without settings must not inherit them.
+    info = hub._build_map_info_from_map_data({"id": 2})
+    assert info is not None
+    assert "mow_param" not in info
