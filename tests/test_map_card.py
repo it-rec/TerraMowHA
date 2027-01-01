@@ -22,14 +22,6 @@ def _resources(hass: HomeAssistant) -> list[dict]:
     return hass.data["lovelace"].resources.async_items()
 
 
-async def test_nothing_is_registered_without_a_card(hass: HomeAssistant) -> None:
-    assert await async_setup_component(hass, "lovelace", {})
-    with patch.object(map_card, "CARD_FILE", map_card.CARD_FILE / "missing"):
-        await async_setup_map_card(hass)
-    await hass.async_block_till_done()
-    assert _resources(hass) == []
-
-
 async def test_card_is_served_and_registered_once(
     hass: HomeAssistant, card_file, hass_client
 ) -> None:

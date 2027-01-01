@@ -44,6 +44,11 @@ Coordinates are whole numbers in the map's own coordinate system, the same one
 
 ## Card file
 
-If `custom_components/terramow/frontend/terramow-map-card.js` exists, it is
-served at `/terramow-frontend/terramow-map-card.js` and registered as a
-Lovelace resource. In YAML mode, add the resource manually with type `js`.
+The integration serves `custom_components/terramow/frontend/terramow-map-card.js`
+at `/terramow-frontend/terramow-map-card.js` and registers it as a Lovelace
+resource. The file is used as it is: no build step, imports or exports. Its
+tests need only Node.js:
+
+```bash
+node --test tests/frontend/map_card.test.mjs
+```

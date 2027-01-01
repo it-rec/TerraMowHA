@@ -22,6 +22,7 @@ This is a Home Assistant integration for TerraMow robotic lawn mowers.
 - Track the current session: mowed area, mowing time, and progress
 - Diagnose problems with the latest event, active fault, and mission status sensors
 - View the map status and full or clean map images with the mowing path and robot position
+- Show a live, zoomable map on the dashboard with the [map card](#map-card)
 - Adjust mowing height, speed, blade speed, edge cutting distance, spacing, and main direction
 - Track blade and base station maintenance and the next scheduled start
 - MQTT based real-time communication
@@ -54,6 +55,28 @@ To change either value later, open Settings → Devices & Services → TerraMow 
 choose **Reconfigure** from the integration's menu. Existing entities and their
 names are retained. An address already used by another TerraMow configuration
 cannot be selected.
+
+### Map Card
+
+The **TerraMow Map Card** shows the lawn with its zones, forbidden zones, virtual
+walls, charging station, the current mowing path and the live mower position. It
+comes with the integration: edit a dashboard, choose **Add card** and search for
+"TerraMow". Reload the browser page once if it is not listed after an update.
+
+```yaml
+type: custom:terramow-map-card
+entity: lawn_mower.terramow
+height: 420   # optional, in pixels; ignored where the dashboard sets the height
+rotation: 0   # optional, in degrees
+```
+
+Drag to move the map and use the mouse wheel or two fingers to zoom. Turn it with
+two fingers, or by dragging with Shift held. A double-click or the button in the
+corner shows the whole map again. With the keyboard, use the arrow keys, `+`, `-`
+and `0`.
+
+If you manage dashboard resources in YAML, add
+`/terramow-frontend/terramow-map-card.js` with type `js` yourself.
 
 ### Requirements
 
