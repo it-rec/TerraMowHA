@@ -42,6 +42,10 @@
 
 ## 卡片文件
 
-如果存在 `custom_components/terramow/frontend/terramow-map-card.js`，集成会在
-`/terramow-frontend/terramow-map-card.js` 提供该文件，并将其注册为 Lovelace
-资源。使用 YAML 模式时，请手动添加类型为 `js` 的资源。
+集成在 `/terramow-frontend/terramow-map-card.js` 提供
+`custom_components/terramow/frontend/terramow-map-card.js`，并将其注册为 Lovelace
+资源。该文件直接使用，没有构建步骤，也没有 import 或 export。测试只需要 Node.js：
+
+```bash
+node --test tests/frontend/map_card.test.mjs
+```

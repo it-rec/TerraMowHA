@@ -1,8 +1,4 @@
-"""Serve the map card's JavaScript and register it with Lovelace.
-
-The card itself is added in a separate change. While its file is not part of
-the integration, nothing is served or registered.
-"""
+"""Serve the map card's JavaScript and register it with Lovelace."""
 
 from __future__ import annotations
 
@@ -25,19 +21,14 @@ CARD_URL = "/terramow-frontend/terramow-map-card.js"
 CARD_RESOURCE_TYPE = "js"
 
 
-def _card_version() -> str | None:
-    """Fingerprint of the bundled card, or None if there is no card."""
-    try:
-        return hashlib.sha256(CARD_FILE.read_bytes()).hexdigest()[:12]
-    except FileNotFoundError:
-        return None
+def _card_version() -> str:
+    """Fingerprint of the bundled card."""
+    return hashlib.sha256(CARD_FILE.read_bytes()).hexdigest()[:12]
 
 
 async def async_setup_map_card(hass: HomeAssistant) -> None:
     """Serve the card and register it once Home Assistant has started."""
     version = await hass.async_add_executor_job(_card_version)
-    if version is None:
-        return
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(CARD_FILE), cache_headers=True)]
     )
