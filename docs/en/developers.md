@@ -260,6 +260,7 @@ move_to_target_point object contains:
 > **Version Requirement**: Requires device-side HA compatibility version ≥ 3
 
 For the current formal map and path capabilities, refer to [Map and Path Capabilities](./developers/map_path.md).
+For the live feed behind the map card, see [Map Card Feed](./developers/map_card.md).
 
 The integration exposes the following formal entry points:
 

@@ -1,12 +1,13 @@
 {
   "domain": "terramow",
   "name": "TerraMow",
+  "after_dependencies": ["lovelace"],
   "codeowners": [
     "@TerraMow",
     "@yangxiang92"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": ["http", "websocket_api"],
   "documentation": "https://github.com/TerraMow/TerraMowHA",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/TerraMow/TerraMowHA/issues",
